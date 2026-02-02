@@ -187,7 +187,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const NeonText(
-                  text: 'Minimum Withdrawal: ₹200',
+                  text: 'Minimum Withdrawal: ₹500',
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: CasinoTheme.primaryGold,
@@ -449,7 +449,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen>
                 text: 'REQUEST UPI WITHDRAWAL',
                 onPressed: () {
                   final token = gameProvider.jwtToken ?? '';
-                  _processUPIWithdrawal(gameProvider,token);
+                  _processUPIWithdrawal(gameProvider, token);
                 },
                 isLoading: _isProcessing,
                 icon: Icons.send,
@@ -707,6 +707,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen>
           "withdrawal",
           amount, // ✅ double for transaction
           "txn_${DateTime.now().millisecondsSinceEpoch}",
+          token: token,
         );
         _clearUPIForm();
         _showSuccessDialog('UPI Withdrawal Request Submitted');
@@ -832,7 +833,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen>
 
   // Validate minimum balance requirement
   bool _validateMinimumBalance(GameProvider gameProvider) {
-    const double minimumWithdrawal = 200.0;
+    const double minimumWithdrawal = 500.0;
 
     if (gameProvider.userBalance < minimumWithdrawal) {
       _showMinimumBalanceDialog(gameProvider.userBalance, minimumWithdrawal);
@@ -1001,7 +1002,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen>
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  'You need ₹${(minimumRequired - currentBalance).toStringAsFixed(0)} more to make a withdrawal. Minimum withdrawal amount is ₹200.',
+                  'You need ₹${(minimumRequired - currentBalance).toStringAsFixed(0)} more to make a withdrawal. Minimum withdrawal amount is ₹500.',
                   style: const TextStyle(
                     fontSize: 13,
                     color: Colors.black,

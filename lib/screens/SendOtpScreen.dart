@@ -75,7 +75,7 @@ class _SendotpscreenState extends State<Sendotpscreen> {
                     Navigator.pushReplacement(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => VerifyOtpScreen(otp: otp),
+                        builder: (context) => VerifyOtpScreen(otp: ""),
                       ),
                     );
                     // Navigate to OTP verification screen with the received OTP

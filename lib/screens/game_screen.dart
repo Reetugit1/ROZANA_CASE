@@ -318,10 +318,7 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ),
 
-        // Small spacing
-        // SizedBox(height: isSmallScreen ? 4 : 6),
-
-        // Spins remaining text - compact layout
+       
         NeonText(
           text: gameProvider.availableSpins > 0
               ? ''

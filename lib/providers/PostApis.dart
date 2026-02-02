@@ -22,7 +22,7 @@ Future<String> sendOtp(String email) async {
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
-      return data['otp'].toString(); // or return "success"
+      return "sucess"; //data['otp'].toString(); // or return "success"
     } else {
       return 'error';
     }
@@ -32,7 +32,7 @@ Future<String> sendOtp(String email) async {
   }
 }
 
-Future<String> verifyOtp(String otp) async {
+Future<Map<String, dynamic>> verifyOtp(String otp) async {
   final url = Uri.parse(
     'https://rozana.gauravsamman.in/api/v1/auth/verify-email-otp',
   );
@@ -53,30 +53,38 @@ Future<String> verifyOtp(String otp) async {
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
 
-      if (data['success'] == true) {
-        // save token if provided
-        if (data['token'] != null) {
-          await SharedPrefHelper.setString("authToken", data['token']);
-        }
-        return "success";
-      } else {
-        return data['message'] ?? "error";
+      // ✅ Save token
+      if (data['access_token'] != null) {
+        await SharedPrefHelper.setString("authToken", data['access_token']);
       }
+
+      // ✅ Return full response (message + user + token)
+      return data;
     } else {
-      return "error";
+      final data = jsonDecode(response.body);
+      return {
+        "error": true,
+        "message": data['detail'] ?? "Invalid or expired OTP",
+      };
     }
   } catch (e) {
-    return "error: $e";
+    return {"error": true, "message": "error: $e"};
   }
 }
 
 Future<void> createTransaction(
   String type,
   double amount,
-  String tranId,
-) async {
+  String tranId, {
+  String? token,
+}) async {
   try {
-    String? token = SharedPrefHelper.getString('token');
+    token ??= SharedPrefHelper.getString('authToken');
+
+    if (token == null) {
+      print("Error: No token found for createTransaction");
+      return;
+    }
 
     final response = await http.post(
       Uri.parse(
@@ -310,8 +318,21 @@ Future<Map<String, dynamic>> initRecharge(String packId, String token) async {
   );
 
   if (response.statusCode == 200) {
-    return jsonDecode(response.body);
+    return jsonDecode(response.body) as Map<String, dynamic>;
   } else {
     throw Exception("Recharge init failed: ${response.body}");
+  }
+}
+
+Future<Map<String, dynamic>> getWalletBalance(String token) async {
+  final response = await http.get(
+    Uri.parse("https://rozana.gauravsamman.in/api/v1/withdraw/wallet/balance"),
+    headers: {"Authorization": "Bearer $token", "accept": "application/json"},
+  );
+
+  if (response.statusCode == 200) {
+    return jsonDecode(response.body);
+  } else {
+    throw Exception("Wallet API failed: ${response.body}");
   }
 }

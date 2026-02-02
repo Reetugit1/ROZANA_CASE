@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:rozana_cash/providers/PostApis.dart';
+import 'package:rozana_cash/providers/game_provider.dart';
 import 'package:rozana_cash/screens/recharge_screen.dart';
 import 'package:rozana_cash/screens/withdrawal_screen.dart';
 import 'package:rozana_cash/widgets/casino_widgets.dart';
@@ -22,7 +24,7 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
   @override
   void initState() {
     super.initState();
-    otpController.text = widget.otp;
+    otpController.text = "";
   }
 
   @override
@@ -73,12 +75,29 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
               text: "Verify OTP",
               onPressed: () async {
                 // ✅ Always send user input to backend
-                final msg = await verifyOtp(otpController.text);
+                final result = await verifyOtp(otpController.text);
 
-                if (msg != 'error') {
+                if (result["error"] == true) {
+                  // ❌ OTP invalid or expired
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(result["message"])));
+                } else {
+                  // ✅ OTP verified successfully
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("OTP Verified Successfully")),
+                    SnackBar(
+                      content: Text(
+                        result["message"] ?? "OTP Verified Successfully",
+                      ),
+                    ),
                   );
+
+                  final gameProvider = Provider.of<GameProvider>(
+                    context,
+                    listen: false,
+                  );
+                  gameProvider.setToken(result['access_token']);
+                  gameProvider.initializeUser(result['user']);
 
                   Navigator.pushReplacement(
                     context,
@@ -94,10 +113,6 @@ class _VerifyOtpScreenState extends State<VerifyOtpScreen> {
                       ),
                     ),
                   );
-                } else {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text("Invalid OTP")));
                 }
               },
             ),

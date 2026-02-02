@@ -4,8 +4,6 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../providers/PostApis.dart';
 import '../providers/game_provider.dart';
-import '../services/upi_service.dart';
-import '../services/upi_payment_service.dart';
 import '../widgets/casino_widgets.dart';
 import '../models/transaction_model.dart';
 
@@ -20,39 +18,92 @@ class _RechargeScreenState extends State<RechargeScreen>
     with WidgetsBindingObserver {
   RechargePackage? _selectedPackage;
   bool _isProcessing = false;
-  List<UPIApp> _installedApps = [];
+  // List<UPIApp> _installedApps = [];
   List<RechargePackage> _dynamicPackages = [];
-  UPIPaymentResult? _lastPaymentResult;
-  String? upiId;
+  //UPIPaymentResult? _lastPaymentResult;
+  //String? upiId;
   late Razorpay _razorpay;
 
   @override
   void initState() {
     super.initState();
     _razorpay = Razorpay();
-    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handlePaymentSuccess); _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handlePaymentError); _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, _handleExternalWallet);
+    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handlePaymentSuccess);
+    _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handlePaymentError);
+    _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, _handleExternalWallet);
     WidgetsBinding.instance.addObserver(this);
 
-   // _initializeUPIService();
+    // _initializeUPIService();
     _loadInstalledApps();
     Future.microtask(() {
       Provider.of<GameProvider>(context, listen: false).loadRechargePackages();
     });
     // _generateDynamicPackages();
-    _checkPendingTransactions();
+    // _checkPendingTransactions();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    UPIPaymentService.clearPaymentResultCallback();
+    //UPIPaymentService.clearPaymentResultCallback();
     _razorpay.clear();
     super.dispose();
   }
-  void _handlePaymentSuccess(PaymentSuccessResponse response) { print("✅ Payment Successful: ${response.paymentId}"); ScaffoldMessenger.of(context).showSnackBar( const SnackBar(content: Text("Payment Successful!")), ); // TODO: backend confirm API call karo yahan
-   }
-   void _handlePaymentError(PaymentFailureResponse response) { print("❌ Payment Failed: ${response.code} - ${response.message}"); ScaffoldMessenger.of(context).showSnackBar( const SnackBar(content: Text("Payment Failed!")), ); }
-   void _handleExternalWallet(ExternalWalletResponse response) { print("💳 External Wallet Selected: ${response.walletName}"); }
+
+  void _handlePaymentSuccess(PaymentSuccessResponse response) async {
+    print("✅ Payment Successful: ${response.paymentId}");
+
+    if (_selectedPackage != null) {
+      try {
+        final gameProvider = Provider.of<GameProvider>(context, listen: false);
+
+        // Log transaction
+        await createTransaction(
+          'wallet_topup',
+          _selectedPackage!.amount,
+          response.paymentId ?? 'unknown',
+          token: gameProvider.jwtToken,
+        );
+
+        // Update local state
+        await gameProvider.rechargeAccount(_selectedPackage!);
+
+        // Show success dialog
+        if (mounted) {
+          _showAutoSuccessDialog(
+            _selectedPackage!,
+            response.paymentId ?? 'unknown',
+          );
+        }
+      } catch (e) {
+        print("Error handling payment success: $e");
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("Payment verified but error updating UI: $e"),
+            ),
+          );
+        }
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Payment Successful! Refreshing...")),
+        );
+      }
+    }
+  }
+
+  void _handlePaymentError(PaymentFailureResponse response) {
+    print("❌ Payment Failed: ${response.code} - ${response.message}");
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text("Payment Failed!")));
+  }
+
+  void _handleExternalWallet(ExternalWalletResponse response) {
+    print("💳 External Wallet Selected: ${response.walletName}");
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -61,33 +112,14 @@ class _RechargeScreenState extends State<RechargeScreen>
     // When app resumes, check for pending transactions
     if (state == AppLifecycleState.resumed) {
       print('🔄 App resumed - checking for payment updates');
-      _checkPendingTransactions();
-    }
-  }
-
-  // void _initializeUPIService() async {
-  //   await UPIPaymentService.initialize();
-  //   upiId = await getUpiId();
-
-  //   // Set callback for payment results
-  //   UPIPaymentService.setPaymentResultCallback((result) {
-  //     print('📲 Payment callback received: ${result.status}');
-  //     _handlePaymentResult(result);
-  //   });
-  // }
-
-  void _checkPendingTransactions() async {
-    final pending = await UPIPaymentService.getPendingTransactions();
-    if (pending.isNotEmpty) {
-      print('⏳ Found ${pending.length} pending transactions');
-      // You can show a dialog or notification about pending transactions
+      // _checkPendingTransactions();
     }
   }
 
   void _loadInstalledApps() async {
-    final apps = await UPIService.getInstalledUPIApps();
+    //final apps = await UPIService.getInstalledUPIApps();
     setState(() {
-      _installedApps = apps;
+      //_installedApps = apps;
     });
   }
 
@@ -209,6 +241,12 @@ class _RechargeScreenState extends State<RechargeScreen>
                     Spacer(), // ✅ const hata diya
                     GestureDetector(
                       onTap: () async {
+                        if (_isProcessing) return;
+
+                        setState(() {
+                          _isProcessing = true;
+                        });
+
                         final gameProvider = Provider.of<GameProvider>(
                           context,
                           listen: false,
@@ -216,18 +254,35 @@ class _RechargeScreenState extends State<RechargeScreen>
 
                         try {
                           // 🚀 Call backend recharge init API
-                          await gameProvider.rechargeInit(package);
-
-                          // ✅ Show success message
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                "Recharge successful! ${package.spins} spins added.",
-                                style: const TextStyle(color: Colors.white),
-                              ),
-                              backgroundColor: Colors.green,
-                            ),
+                          setState(() {
+                            _selectedPackage = package;
+                          });
+                          final orderData = await gameProvider.rechargeInit(
+                            package,
                           );
+
+                          var options = {
+                            'key': orderData['key_id'].toString(),
+                            'amount':
+                                ((orderData['amount'] ?? 0) as num).toInt() *
+                                100,
+                            'currency': (orderData['currency'] ?? 'INR')
+                                .toString(),
+                            'name':
+                                orderData['name']?.toString() ?? package.name,
+                            'description':
+                                orderData['description']?.toString() ??
+                                '${package.spins} Spins Pack',
+                            'order_id': (orderData['order_id'] ?? '')
+                                .toString(),
+                            'prefill': {
+                              'contact':
+                                  gameProvider.currentUser?.email ??
+                                  '', // Assuming email acts as contact or empty
+                              'email': gameProvider.currentUser?.email ?? '',
+                            },
+                          };
+                          _razorpay.open(options);
                         } catch (e) {
                           // ❌ Show error message
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -236,6 +291,10 @@ class _RechargeScreenState extends State<RechargeScreen>
                               backgroundColor: Colors.red,
                             ),
                           );
+                        } finally {
+                          setState(() {
+                            _isProcessing = false;
+                          });
                         }
                       },
                       child: Container(
@@ -296,7 +355,7 @@ class _RechargeScreenState extends State<RechargeScreen>
       print('🚀 Starting UPI payment for ${package.name} - ₹${package.amount}');
 
       // Launch UPI payment with native handling
-      await _launchUPIWithNativeVerification(package, gameProvider);
+      //await _launchUPIWithNativeVerification(package, gameProvider);
     } catch (e) {
       print('❌ Payment error: $e');
       _showErrorDialog('Payment failed: ${e.toString()}');
@@ -304,46 +363,6 @@ class _RechargeScreenState extends State<RechargeScreen>
       setState(() {
         _isProcessing = false;
       });
-    }
-  }
-
-  Future<void> _launchUPIWithNativeVerification(
-    RechargePackage package,
-    GameProvider gameProvider,
-  ) async {
-    final transactionId =
-        'SPIN${gameProvider.currentUser!.id}_${DateTime.now().millisecondsSinceEpoch}';
-
-    final upiUrl =
-        "upi://pay?pa=${upiId != 'error' ? upiId : 'kanwar.multan@ptaxis'}&pn=Akshma&am=${package.amount.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(package.name)}&tr=$transactionId";
-
-    // Show loading dialog
-    _showPaymentProcessingDialog(package);
-
-    try {
-      // Launch UPI payment using native method channel
-      final result = await UPIPaymentService.launchUPIPayment(
-        upiUrl: upiUrl,
-        transactionId: transactionId,
-        packageName: package.name,
-        amount: package.amount,
-        spins: package.spins,
-      );
-
-      // Close loading dialog
-      if (mounted) Navigator.of(context).pop();
-
-      // Handle the result
-      await _handlePaymentResult(
-        result,
-        package: package,
-        gameProvider: gameProvider,
-        transactionId: transactionId,
-      );
-    } catch (e) {
-      if (mounted) Navigator.of(context).pop();
-      print("❌ Failed to launch UPI: $e");
-      _showErrorDialog('Failed to launch UPI app: $e');
     }
   }
 
@@ -387,64 +406,6 @@ class _RechargeScreenState extends State<RechargeScreen>
         ),
       ),
     );
-  }
-
-  Future<void> _handlePaymentResult(
-    UPIPaymentResult result, {
-    RechargePackage? package,
-    GameProvider? gameProvider,
-    String? transactionId,
-  }) async {
-    _lastPaymentResult = result;
-
-    // If package info not provided, try to get from pending transactions
-    if (package == null && transactionId != null) {
-      final pending = await UPIPaymentService.getPendingTransactions();
-      final pendingTxn = pending.firstWhere(
-        (t) => t.transactionId == transactionId,
-        orElse: () => pending.first,
-      );
-
-      // Reconstruct package from pending transaction
-      package = RechargePackage(
-        name: pendingTxn.packageName,
-        spins: pendingTxn.spins,
-        amount: pendingTxn.amount,
-        id: '',
-        description: '',
-      );
-    }
-
-    if (package == null) {
-      print('❌ Cannot process result without package info');
-      return;
-    }
-
-    gameProvider ??= Provider.of<GameProvider>(context, listen: false);
-
-    if (result.isSuccess) {
-      // Payment successful
-      await _processSuccessfulPayment(
-        package,
-        gameProvider,
-        transactionId ?? result.transactionId ?? 'UNKNOWN',
-      );
-    } else if (result.isCancelled) {
-      // Payment cancelled
-      _showPaymentCancelledDialog(package);
-    } else if (result.isFailed) {
-      // Payment failed
-      _showPaymentFailedDialog(package);
-    } else if (result.isPending) {
-      // Payment pending - show waiting dialog
-      _showPaymentPendingDialog(
-        package,
-        transactionId ?? result.transactionId ?? '',
-      );
-    } else {
-      // Unknown status
-      _showPaymentUnknownDialog(package);
-    }
   }
 
   void _showPaymentCancelledDialog(RechargePackage package) {
@@ -610,55 +571,6 @@ class _RechargeScreenState extends State<RechargeScreen>
     );
   }
 
-  // void _instantPayment(RechargePackage package, GameProvider gameProvider) async {
-  //   setState(() {
-  //     _isProcessing = true;
-  //   });
-  //
-  //   try {
-  //     print('🚀 Direct payment launch for ${package.name} - ₹${package.amount}');
-  //
-  //     // Launch UPI payment directly
-  //     await _launchUPIDynamic(package, gameProvider);
-  //
-  //     // Show payment completion dialog
-  //     // _showPaymentCompletionDialog(package, gameProvider);
-  //
-  //   } catch (e) {
-  //     print('Payment error: $e');
-  //     _showErrorDialog('Payment failed: ${e.toString()}');
-  //   } finally {
-  //     setState(() {
-  //       _isProcessing = false;
-  //     });
-  //   }
-  // }
-
-  Future<void> _launchUPIDynamic(
-    RechargePackage package,
-    GameProvider gameProvider,
-  ) async {
-    // Generate dynamic transaction ID
-    final transactionId =
-        'SPIN${gameProvider.currentUser!.id}_${DateTime.now().millisecondsSinceEpoch}';
-
-    // Create dynamic UPI URL
-    final uri = Uri.parse(
-      "upi://pay?pa=akshma789@oksbi&pn=Akshma&am=${package.amount.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(package.name)}&tr=$transactionId",
-    );
-
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-      print('✅ UPI payment launched: ₹${package.amount} for ${package.name}');
-
-      // Start automatic payment verification after UPI launch
-      _startAutomaticPaymentVerification(package, gameProvider, transactionId);
-    } catch (e) {
-      print("❌ Failed to launch UPI app: $e");
-      rethrow;
-    }
-  }
-
   void _startAutomaticPaymentVerification(
     RechargePackage package,
     GameProvider gameProvider,
@@ -762,7 +674,12 @@ class _RechargeScreenState extends State<RechargeScreen>
       // Show success dialog with automatic spin addition
       _showAutoSuccessDialog(package, transactionId);
 
-      createTransaction('wallet_topup', package.amount, transactionId);
+      createTransaction(
+        'wallet_topup',
+        package.amount,
+        transactionId,
+        token: gameProvider.jwtToken,
+      );
 
       print(
         '✅ Payment successful - ${package.spins} spins added automatically',

@@ -63,7 +63,7 @@ enum TransactionStatus { pending, completed, failed }
 class RechargePackage {
   final String id;
   final String name;
-
+ // final String packId;
   final double amount;
   final int spins;
   final String description;
@@ -72,7 +72,7 @@ class RechargePackage {
   RechargePackage({
     required this.id,
     required this.name,
-
+  //  required this.packId,
     required this.amount,
     required this.spins,
     required this.description,

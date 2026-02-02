@@ -46,7 +46,7 @@ class GameProvider with ChangeNotifier {
   static const double FIRST_TIME_MAX_TOTAL = 550.0;
 
   // Constants
-  static const double MIN_WITHDRAWAL_AMOUNT = 200.0;
+  static const double MIN_WITHDRAWAL_AMOUNT = 500.0;
 
   // Base packages for dynamic pricing (amounts will be randomized)
   static const List<Map<String, dynamic>> _basePackages = [
@@ -163,29 +163,30 @@ class GameProvider with ChangeNotifier {
     debugPrint('GameProvider Error: $error');
     notifyListeners();
   }
-  Future<void> rechargeInit(RechargePackage package) async {
-  try {
-    if (_jwtToken == null) throw Exception("JWT token not set");
 
-    final data = await PostApis.initRecharge(package.id, _jwtToken!);
+  Future<Map<String, dynamic>> rechargeInit(RechargePackage package) async {
+    try {
+      if (_jwtToken == null) throw Exception("JWT token not set");
 
-    // Agar backend spins return karta hai to update karo
-    if (data.containsKey("available_spins")) {
-      _availableSpins = data["available_spins"];
-      _currentUser = _currentUser!.copyWith(
-        balance: (data["balance"] ?? _currentUser!.balance).toDouble(),
-        totalSpins: _availableSpins,
-      );
+      final data = await PostApis.initRecharge(package.id, _jwtToken!);
+
+      // Agar backend spins return karta hai to update karo
+      if (data.containsKey("available_spins")) {
+        _availableSpins = data["available_spins"];
+        _currentUser = _currentUser!.copyWith(
+          balance: (data["balance"] ?? _currentUser!.balance).toDouble(),
+          totalSpins: _availableSpins,
+        );
+      }
+
+      notifyListeners();
+      debugPrint("✅ Recharge successful: ${package.name}");
+      return data;
+    } catch (e) {
+      _setError("Recharge failed: $e");
+      rethrow;
     }
-
-    notifyListeners();
-    debugPrint("✅ Recharge successful: ${package.name}");
-  } catch (e) {
-    _setError("Recharge failed: $e");
   }
-}
-
-
 
   Future<void> loadUserData(String email, String password) async {
     try {
@@ -240,29 +241,32 @@ class GameProvider with ChangeNotifier {
     }
   }
 
- Future<void> loadRechargePackages() async {
-  try {
-    final packs = await getRechargePacks();
+  Future<void> loadRechargePackages() async {
+    try {
+      final packs = await getRechargePacks();
 
-    _rechargePackages.clear();
-    _rechargePackages.addAll(
-      packs.map((p) => RechargePackage(
-        id: p['_id'],
-        name: p['name'],
-        amount: (p['price'] as num).toDouble(),
-        spins: p['spins'],
-        description: "${p['name']} - ₹${p['price']} for ${p['spins']} spins",
-        isActive: p['is_active'] ?? true,
-      )),
-    );
+      _rechargePackages.clear();
+      _rechargePackages.addAll(
+        packs.map((p) {
+          debugPrint("📦 Pack Data: $p");
+          return RechargePackage(
+            id: (p['pack_id'] ?? p['_id'] ?? p['id']).toString(),
+            name: p['name'],
+            amount: (p['price'] as num).toDouble(),
+            spins: p['spins'],
+            description:
+                "${p['name']} - ₹${p['price']} for ${p['spins']} spins",
+            isActive: p['is_active'] ?? true,
+          );
+        }),
+      );
 
-    notifyListeners();
-    debugPrint("✅ Loaded ${_rechargePackages.length} packs from backend");
-  } catch (e) {
-    _setError("Failed to load recharge packs: $e");
+      notifyListeners();
+      debugPrint("✅ Loaded ${_rechargePackages.length} packs from backend");
+    } catch (e) {
+      _setError("Failed to load recharge packs: $e");
+    }
   }
-}
-
 
   Future<void> _loadWheelPrizes() async {
     if (_wheelPrizes.isNotEmpty) return;
@@ -367,6 +371,8 @@ class GameProvider with ChangeNotifier {
   Future<void> rechargeAccount(RechargePackage package) async {
     try {
       _setLoading(true);
+      final data = await rechargeInit(package);
+      await refreshWalletBalance();
 
       // Just add spins directly, no transaction record needed
       _availableSpins += package.spins;
@@ -390,9 +396,6 @@ class GameProvider with ChangeNotifier {
       return null;
     }
 
-    // RESET all previous spin data before new spin
-    // _currentSelectedPrize = null;
-    // debugPrint('🔄 Resetting spin data for fresh spin');
     try {
       if (_jwtToken == null) {
         throw Exception("JWT token not set");
@@ -433,7 +436,6 @@ class GameProvider with ChangeNotifier {
 
       notifyListeners();
 
-      
       return spinResult;
     } catch (e) {
       _setError('Spin failed: $e');
@@ -460,6 +462,25 @@ class GameProvider with ChangeNotifier {
             ? _currentUser!.totalWinnings + spinResult.winningAmount
             : _currentUser!.totalWinnings,
       );
+
+      // Report win to backend
+      if (spinResult.winningAmount > 0) {
+        try {
+          debugPrint(
+            "📤 Reporting win to backend: ₹${spinResult.winningAmount}",
+          );
+          await createTransaction(
+            'winning', // Transaction type
+            spinResult.winningAmount,
+            "win_${DateTime.now().millisecondsSinceEpoch}",
+            token: _jwtToken,
+          );
+        } catch (e) {
+          debugPrint("❌ Failed to report win: $e");
+        }
+      }
+
+      await refreshWalletBalance();
 
       // Update first-time user tracking if applicable
       if (_isFirstTimeUser && _firstTimeSpinsUsed < FIRST_TIME_FREE_SPINS) {
@@ -931,6 +952,7 @@ class GameProvider with ChangeNotifier {
       dynamicPackages.add(
         RechargePackage(
           id: id,
+          //packId: basePackage['id'],
           name: name,
           amount: roundedAmount,
           spins: spins,
@@ -974,6 +996,41 @@ class GameProvider with ChangeNotifier {
     // This will be called from the recharge screen
     notifyListeners();
     debugPrint('🔄 Refreshed dynamic pricing for recharge packages');
+  }
+
+  Future<void> refreshWalletBalance() async {
+    try {
+      if (_jwtToken == null) throw Exception("JWT token not set");
+
+      final data = await getWalletBalance(_jwtToken!);
+      debugPrint("💰 Wallet API Response: $data");
+
+      // Handle potentially null or missing keys
+      double balance = 0.0;
+      if (data['wallet_balance'] != null) {
+        balance = (data['wallet_balance'] as num).toDouble();
+      } else if (_currentUser != null) {
+        balance = _currentUser!.balance;
+      }
+
+      int spins = 0;
+      if (data['available_spins'] != null) {
+        spins = (data['available_spins'] as num).toInt();
+      } else {
+        spins = _availableSpins;
+      }
+
+      _currentUser = _currentUser!.copyWith(
+        balance: balance,
+        totalSpins: spins,
+      );
+      _availableSpins = spins;
+
+      notifyListeners();
+      debugPrint("✅ Wallet balance refreshed: ₹$balance, Spins: $spins");
+    } catch (e) {
+      _setError("Error refreshing wallet balance: $e");
+    }
   }
 
   /// Request withdrawal via UPI
